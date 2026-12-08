@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+results/
+*.ply
+*.pt
+*.pth
+*.png
+*.jpg
+.DS_Store

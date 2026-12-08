@@ -1,0 +1,8 @@
+torch>=2.4.0
+gsplat==1.5.3
+numpy
+opencv-python
+pillow
+scipy
+lpips
+tqdm
