@@ -1,0 +1,5 @@
+method,implementation_seed_scope,stump_droi_psnr,stump_dfull_psnr,rubble_droi_psnr,rubble_dfull_psnr
+gsplat 2D antialiasing (2D AA),3 seeds,-2.497,-1.995,+1.106,+0.639
+Pixel-GS,self-implemented / seed0,-2.659,-1.017,-8.737,-8.638
+ConeGS,official implementation / s1 and s2,+1.894,-0.349,-0.551,-1.389
+TGD (default config),3 seeds,+2.146,+1.000,+1.530,+0.181

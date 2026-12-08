@@ -1,0 +1,12 @@
+scene,dataset,pixel_ratio,valid_views,baseline_roi_psnr,droi_psnr,full_dpsnr,category
+stump,Mip-NeRF 360,0.89%,9,22.621,+2.146,+1.000,main 3-seed positive
+rubble,Mill 19 (Mega-NeRF),0.60%,19,25.017,+1.530,+0.181,main 3-seed positive
+counter,Mip-NeRF 360,1.21%,16,23.676,+0.491,-0.065,main 3-seed positive
+bonsai,Mip-NeRF 360,0.51%,30,29.270,+0.372,-0.030,main 3-seed positive
+flowers,Mip-NeRF 360,0.58%,2,17.844,+0.256,+0.040,exploratory single-seed few views
+nyc,Zip-NeRF,0.44%,6,26.139,+0.015,-0.028,exploratory single-seed near zero
+alameda,Zip-NeRF,1.45%,4,20.182,-0.066,+0.226,exploratory single-seed near zero few views
+garden,Mip-NeRF 360,0.38%,11,26.094,-0.106,-0.129,exploratory single-seed near zero
+zip_london,Zip-NeRF,1.43%,6,20.924,-0.487,-0.271,exploratory single-seed negative
+bicycle,Mip-NeRF 360,0.77%,1,17.249,-0.524,+0.076,exploratory single-seed negative few views
+treehill,Mip-NeRF 360,0.39%,0,,,+0.145,exploratory single-seed no valid ROI view

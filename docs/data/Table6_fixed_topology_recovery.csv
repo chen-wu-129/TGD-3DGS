@@ -1,0 +1,6 @@
+removal_ratio,instant_roi_psnr,uniform_loss_5k,roi_weighted_loss_5k,weighted_minus_uniform,diff_vs_full_baseline_uniform,diff_vs_full_baseline_weighted
+0 (full baseline, seed1/2 mean),24.76,,,,,
+60,22.64,26.87,27.19,+0.32,+2.11,+2.43
+90,21.26,26.27,26.59,+0.32,+1.51,+1.83
+100,20.64,23.94,24.31,+0.37,-0.82,-0.45
+full TGD training (30k steps),26.67,,,,+1.91
