@@ -325,8 +325,11 @@ def train(args):
         )
         pred = renders[0].clamp(0, 1)
         diff = (pred - gt).abs().mean(dim=2)
-        if args.loss_mode == "roi":
-            # —— 唯一与 baseline 不同：H ROI 加权 L1 ——
+        if args.loss_mode == "plain":
+            # 标准 L1 + D-SSIM，与基线完全一致（默认公开配置）
+            l1 = 0.8 * diff.mean()
+        elif args.loss_mode == "roi":
+            # —— 内部对照：H ROI 加权 L1 ——
             W = roi_weight_map(c2w, K, w, h, H3, scale,
                                args.h_radius_m, args.h_roi_weight, device,
                                roi_mode=args.roi_mode, roi_px=args.roi_px)
@@ -513,8 +516,8 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0, help="随机种子（多种子稳定性实验）")
     ap.add_argument("--all_train", action="store_true",
                     help="全量训练（不预留 val；held-out 评测交给独立架次数据）")
-    ap.add_argument("--loss_mode", choices=["roi", "randroi", "randfix", "focal", "gradscale"], default="roi",
-                    help="roi=本文ROI加权L1；randroi=每步随机漂移ROI；randfix=固定偏离H的错误位置ROI（跨视角一致，检验位置先验特异性）；focal=难样本加权；gradscale=ROI高斯梯度缩放（像素级loss无权重）")
+    ap.add_argument("--loss_mode", choices=["plain", "roi", "randroi", "randfix", "focal", "gradscale"], default="plain",
+                    help="plain=标准 L1+D-SSIM（默认，与基线一致）；其余为内部对照分支，详见源码注释")
     ap.add_argument("--event_log", action="store_true",
                     help="记录致密化事件计数（ROI内外增量、clone/split归属、不透明度加权密度），输出 event_trace.csv")
     ap.add_argument("--budget_multiplier", type=float, default=1.0,

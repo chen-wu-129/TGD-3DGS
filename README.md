@@ -151,7 +151,7 @@ python eval_roi_strict.py \
 
 ### 5. Ablations
 
-- **Hard-domain local amplification (`ROI-Grow`)**:
+- **Hard-domain local guidance (`ROI-Grow`)**:
 
 ```bash
 python train_roi_grow.py --data_dir /path/to/scene --factor 4 --max_steps 30000 --max_gaussians 3000000 --seed 0 --out results/roi_grow_s0
@@ -161,7 +161,7 @@ python train_roi_grow.py --data_dir /path/to/scene --factor 4 --max_steps 30000 
 
 ```bash
 python make_deficit.py --ply results/baseline_s0/mini_trained.ply --h3 x,y,z --r_unit 0.06 --frac 0.9 --out results/deficit_90.ply
-python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90.ply --steps 5000 --loss_mode roi --h3 x,y,z --r_unit 0.06 --out results/freeze_roi_s0
+python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90.ply --steps 5000 --h3 x,y,z --r_unit 0.06 --out results/freeze_s0
 ```
 
 ---
@@ -196,7 +196,7 @@ Paired gains over each method's own same-seed, same-view baseline, under the sha
 | ConeGS (official, s1 / s2) | +1.894 | −0.349 | −0.551 | −1.389 |
 | **TGD (default, 3 seeds)** | **+2.146** | **+1.000** | **+1.530** | **+0.181** |
 
-### Smooth normalized guidance vs. hard-domain amplification (Table 5, stump Seed 0, 9 views)
+### Smooth normalized guidance vs. hard-domain local guidance (Table 5, stump Seed 0, 9 views)
 
 | Configuration | ΔROI PSNR | 95% CI | Cohen's d | Views improved | Δ full | ROI Gaussian ratio |
 |---|---|---|---|---|---|---|
@@ -223,9 +223,9 @@ All numbers above are transcribed from the manuscript tables; the CSVs live in [
 TGD-3DGS/
 ├── mini_train.py              # Standard 3DGS baseline trainer (DefaultStrategy, 3.0M export cap)
 ├── train_tgd.py               # Main TGD trainer (salience-weighted densification criterion)
-├── train_roi_grow.py          # Hard-domain local amplification ablation (ROI-Grow)
+├── train_roi_grow.py          # Hard-domain local guidance ablation (ROI-Grow)
 ├── make_deficit.py            # Controlled ROI primitive removal for the recovery ablation
-├── train_freeze.py            # Fixed-topology fine-tuning ablation (uniform L1 vs. ROI-weighted L1)
+├── train_freeze.py            # Fixed-topology fine-tuning ablation
 ├── locate_target_generic.py   # Pixel-to-3D target localization on COLMAP text models
 ├── eval_roi_strict.py         # Strict-protocol full-image and circular ROI evaluation
 ├── ply_utils.py               # Binary PLY splat loader and single-view renderer
