@@ -64,7 +64,7 @@ Each scene is one directory in COLMAP **text** format:
 
 - `--data_dir` points at `/path/to/scene`; the loader reads `sparse/0/` (falling back to `sparse/`).
 - `--factor` downsamples the images and scales the intrinsics (the paper uses `4` throughout).
-- `images_raw/` is read only by `train_tgd.py` / `train_roi_grow.py` when altitude-based metric scaling is enabled.
+- `images_raw/` is only read to fit the metric scale from DJI XMP altitude. Public datasets ship no XMP: the scripts detect that and fall back to `h3_util.estimate_h3_public` (vertical axis from camera up-vectors, ground height from the local point-cloud peak), so nothing has to be hand-tuned.
 
 **Scenes used in the paper**
 
@@ -130,39 +130,66 @@ python train_tgd.py \
   --max_gaussians 3000000 \
   --salience_strength 3.0 \
   --salience_radius_m 8.0 \
+  --target_json results/target_h3.json \
   --seed 0 \
   --out results/tgd_default_s0
 ```
 
+`--target_json` takes the raw COLMAP center from step 2 and maps it through the same `T1/T2` normalization the loader applies, so the anchor lands in training coordinates. A manually normalized center is still accepted via `--h3_override x,y,z`. Every run writes `split.json` (train/held-out names) next to the checkpoint.
+
 - **Compact-boosted configuration** ($s_0 = 5.0$, $r_s = 4.0$): set `--salience_strength 5.0 --salience_radius_m 4.0`.
 
-### 4. Strict-protocol evaluation
+### 4. Strict-protocol evaluation (baseline and TGD on the same held-out views)
 
 ```bash
 python eval_roi_strict.py \
   --data_dir /path/to/scene \
+  --ply results/baseline_s0/mini_trained.ply \
+  --factor 4 \
+  --target_json results/target_h3.json \
+  --r_unit 0.06 \
+  --split_json results/tgd_default_s0/split.json \
+  --tag baseline_s0 \
+  --out results/eval_baseline_s0.json
+
+python eval_roi_strict.py \
+  --data_dir /path/to/scene \
   --ply results/tgd_default_s0/mini_trained.ply \
   --factor 4 \
-  --h3 x,y,z \
+  --target_json results/target_h3.json \
   --r_unit 0.06 \
+  --split_json results/tgd_default_s0/split.json \
   --tag tgd_s0 \
   --out results/eval_tgd_s0.json
 ```
+
+`--split_json` pins both runs to the held-out list recorded at training time, and each result JSON stores `split`, `val_names`, `factor` and `r_unit`, so a table row can be traced back to an exact view set. Without it the script falls back to the index rule (`range(7, n, 8)`) and warns.
 
 ### 5. Ablations
 
 - **Hard-domain local guidance (`ROI-Grow`)**:
 
 ```bash
-python train_roi_grow.py --data_dir /path/to/scene --factor 4 --max_steps 30000 --max_gaussians 3000000 --seed 0 --out results/roi_grow_s0
+python train_roi_grow.py --data_dir /path/to/scene --factor 4 --max_steps 30000 --max_gaussians 3000000 --roi_grow_gain 3.0 --h_radius_m 6.0 --target_json results/target_h3.json --seed 0 --out results/roi_grow_s0
 ```
 
 - **Fixed-topology deficit recovery**:
 
 ```bash
 python make_deficit.py --ply results/baseline_s0/mini_trained.ply --h3 x,y,z --r_unit 0.06 --frac 0.9 --out results/deficit_90.ply
-python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90.ply --steps 5000 --h3 x,y,z --r_unit 0.06 --out results/freeze_s0
+python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90.ply --steps 5000 --target_json results/target_h3.json --r_unit 0.06 --out results/freeze_s0
 ```
+
+`make_deficit.py` works on the exported PLY, so its `--h3` is in the same normalized coordinates as `eval_roi_strict.py`; the target JSON from step 2 prints the normalized center when it runs.
+
+### 6. One-command reproduction
+
+```bash
+python scripts/reproduce_scene.py --scene stump --data_dir /path/to/scene --factor 4 \
+  --target_json results/target_h3.json --r_unit 0.06 --seeds 0 1 2 --out_root results/stump
+```
+
+It chains baseline → TGD → evaluation for every seed, reuses one `split.json` for both methods, prints the $\Delta$PSNR table, and writes `run_manifest.json` (git commit, package versions, exact command lines, per-seed numbers).
 
 ---
 
@@ -182,6 +209,8 @@ python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90
 | | TGD | 29.641 | **+0.372 ± 0.149** | 0.9173 | 0.0254 | −0.030 |
 
 Per-seed ROI PSNR gain: stump +1.945 / +2.680 / +1.813, rubble +0.768 / +1.242 / +2.582, counter +0.552 / +0.554 / +0.368, bonsai +0.381 / +0.218 / +0.516 dB.
+
+Raw table dumps live in [`docs/data/`](docs/data/), and [`docs/data/RUNS.md`](docs/data/RUNS.md) records the scene, seed, held-out rule and command behind every row.
 
 In short: ROI PSNR rises by **0.372–2.146 dB**, while full-image PSNR moves between **−0.065 and +1.000 dB**. On `stump` (Seed 0) the ROI primitive count grows 2.33× before export (11,017 vs. 4,735) and 2.59× in the exported model (3,642 vs. 1,407); averaged over 3 seeds the exported ROI count rises from 1,438 to 3,566 on `stump` and from 2,134 to 4,490 on `rubble`.
 
@@ -229,13 +258,15 @@ TGD-3DGS/
 ├── locate_target_generic.py   # Pixel-to-3D target localization on COLMAP text models
 ├── eval_roi_strict.py         # Strict-protocol full-image and circular ROI evaluation
 ├── ply_utils.py               # Binary PLY splat loader and single-view renderer
-├── h3_util.py                 # Vertical-axis inference and metric scale helpers
+├── h3_util.py                 # Target-center estimation (XMP fit / public-data fallback) and target-JSON mapping
 ├── read_altitude.py           # Optional DJI XMP flight altitude reader
+├── scripts/
+│   └── reproduce_scene.py     # End-to-end baseline -> TGD -> same-split evaluation + run manifest
 ├── ref/
 │   └── normalize.py           # Camera similarity & PCA principal-axis normalization
 ├── docs/
 │   ├── figures/               # Teaser and framework figures used in this README
-│   └── data/                  # Manuscript tables as CSV
+│   └── data/                  # Manuscript tables as CSV, plus run provenance
 ├── requirements.txt
 ├── CITATION.cff
 ├── LICENSE

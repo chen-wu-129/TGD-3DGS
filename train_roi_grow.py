@@ -25,6 +25,7 @@ from gsplat import rasterization, export_splats  # noqa: E402
 from gsplat.strategy import DefaultStrategy  # noqa: E402
 from gsplat.strategy.ops import duplicate, split  # noqa: E402
 from read_altitude import read_xmp  # noqa: E402
+from h3_util import infer_vax, metric_scale_from_T1  # noqa: E402
 
 
 class SalienceStrategy(DefaultStrategy):
@@ -110,12 +111,21 @@ def estimate_h3d(data, data_dir):
     """
     cam = data["camtoworlds"][:, :3, 3].numpy()
     pts = data["points"].numpy()
+    raw_dir = os.path.join(data_dir, "images_raw")
     alt = []
-    for nm in data["names"]:
-        rel, _, _ = read_xmp(os.path.join(data_dir, "images_raw", nm))
-        alt.append(rel if rel is not None else np.nan)
-    alt = np.array(alt)
-    m = ~np.isnan(alt)
+    if os.path.isdir(raw_dir):
+        for nm in data["names"]:
+            try:
+                rel, _, _ = read_xmp(os.path.join(raw_dir, nm))
+            except OSError:
+                rel = None
+            alt.append(rel if rel is not None else np.nan)
+    alt = np.array(alt, dtype=np.float64) if alt else np.zeros(0, dtype=np.float64)
+    m = ~np.isnan(alt) if alt.size else np.zeros(0, dtype=bool)
+    if int(m.sum()) < 8:
+        # 公开数据集没有 images_raw/XMP：退化为相机 up 推断竖直轴 + 局部地面主峰
+        from h3_util import estimate_h3_public
+        return estimate_h3_public(data)
     rs = [abs(np.corrcoef(cam[m, a], alt[m])[0, 1]) for a in range(3)]
     vax = int(np.argmax(rs))
     A = np.polyfit(cam[m, vax], alt[m], 1)
@@ -229,18 +239,30 @@ def train(args):
         train_ids = list(range(n))
         print(f"  共 {n} 视角：全量训练（held-out 评测交由独立架次数据）")
     else:
-        val_ids = set(range(7, n, 8))
+        val_ids = set(range(args.val_offset, n, max(args.val_every, 2)))
         train_ids = [i for i in range(n) if i not in val_ids]
-        print(f"  共 {n} 视角：训练 {len(train_ids)}，测试 {len(val_ids)}")
-    H3, vax, scale = estimate_h3d(data, args.data_dir)
-    hax = [a for a in range(3) if a != vax]
-    if args.h3_override:
+        print(f"  共 {n} 视角：训练 {len(train_ids)}，测试 {len(val_ids)}"
+              f"（val_every={args.val_every}, val_offset={args.val_offset}）")
+    if args.target_json:
+        from h3_util import h3_from_target_json
+        H3, _r_hint = h3_from_target_json(args.target_json, data["T1"], data["T2"])
+        vax = infer_vax(data["camtoworlds"].numpy())
+        scale = metric_scale_from_T1(data["T1"])
+        print(f"  [target_json] H3={H3}（vax=axis{vax}, scale={scale:.3f} m/unit，"
+              f"r_unit 参考值 {_r_hint:.4f}）")
+    elif args.h3_override:
+        # 先于 estimate_h3d：公开数据没有 XMP，不能先跑 XMP 分支再覆盖
         h3o = np.array([float(x) for x in args.h3_override.split(",")],
                        dtype=np.float64)
         assert len(h3o) == 3, "h3_override 需为 'x,y,z' 三个归一化坐标"
         H3 = h3o
-        print(f"  [h3_override] 使用外部 H3={H3}（vax=axis{vax}, scale={scale:.2f} m/unit，"
-              f"覆盖 estimate_h3d 全量光心均值）")
+        vax = infer_vax(data["camtoworlds"].numpy())
+        scale = metric_scale_from_T1(data["T1"])
+        print(f"  [h3_override] 使用外部 H3={H3}（vax=axis{vax}, scale={scale:.3f} m/unit，"
+              f"不读 XMP）")
+    else:
+        H3, vax, scale = estimate_h3d(data, args.data_dir)
+    hax = [a for a in range(3) if a != vax]
 
     # randfix：固定一个偏离 H 的三维错误位置（跨所有视角一致，由 seed 可复现）。
     # 与 randroi（每步随机漂移、等价随机重加权正则化）不同，randfix 检验"固定位置先验是否必须对准 H"。
@@ -295,6 +317,15 @@ def train(args):
     means_sched = torch.optim.lr_scheduler.ExponentialLR(
         opt["means"], gamma=0.01 ** (1.0 / args.max_steps))
     os.makedirs(args.out, exist_ok=True)
+    # 落盘本次划分：评测端 --split_json 可精确复现同一批 held-out 视角
+    import json as _json
+    _json.dump(dict(factor=args.factor, max_images=args.max_images, n=n,
+                    val_every=args.val_every, val_offset=args.val_offset,
+                    all_train=bool(args.all_train), seed=args.seed,
+                    train_names=[data["names"][i] for i in train_ids],
+                    val_names=[data["names"][i] for i in sorted(val_ids)]),
+               open(os.path.join(args.out, "split.json"), "w", encoding="utf-8"),
+               ensure_ascii=False, indent=1)
 
     def save_ply(path, sp):
         export_splats(means=sp["means"], scales=sp["scales"], quats=sp["quats"],
@@ -552,6 +583,13 @@ if __name__ == "__main__":
     ap.add_argument("--h3_override", default="",
                     help="外部 H3 归一化坐标 'x,y,z'，覆盖 estimate_h3d 的水平/竖直定位；"
                          "vax/scale 仍自动（用于第二场景：全量光心均值会被高空大圈带偏）")
+    ap.add_argument("--target_json", default="",
+                    help="locate_target_generic.py 输出的 JSON（原始 COLMAP 坐标），"
+                         "内部经 T1/T2 映射为训练坐标 H3，优先于 --h3_override")
+    ap.add_argument("--val_every", type=int, default=8,
+                    help="每 val_every 张留 1 张作 held-out（与评测脚本保持一致）")
+    ap.add_argument("--val_offset", type=int, default=7,
+                    help="held-out 视角起始索引偏移（默认 7，即第 8/16/24… 张）")
     ap.add_argument("--out", default="results/fieldH_ours")
     args = ap.parse_args()
     if args.budget_multiplier != 1.0:

@@ -47,21 +47,34 @@ def main():
     ap.add_argument("--resume_ply", required=True)
     ap.add_argument("--steps", type=int, default=15000)
     ap.add_argument("--loss_mode", choices=["none", "roi"], default="roi")
-    ap.add_argument("--h3", default="1.935177,0.984222,-0.106135")
+    ap.add_argument("--h3", default="",
+                    help="归一化坐标 'x,y,z'（训练坐标；与 --target_json 二选一）")
+    ap.add_argument("--target_json", default="",
+                    help="locate_target_generic.py 输出的 JSON，内部经 T1/T2 映射到训练坐标")
     ap.add_argument("--r_unit", type=float, default=0.06)
     ap.add_argument("--w_hi", type=float, default=3.0)
     ap.add_argument("--factor", type=int, default=4)
     ap.add_argument("--max_images", type=int, default=186)
     ap.add_argument("--sh_degree", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--val_every", type=int, default=8,
+                    help="每 val_every 张留 1 张作 held-out（与训练/评测端一致）")
+    ap.add_argument("--val_offset", type=int, default=7)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
     dev = "cuda"
     data = load_scene(args.data_dir, args.factor, args.max_images)
     n = len(data["pixels"])
-    train_ids = [i for i in range(n) if i not in set(range(7, n, 8))]
-    H3 = np.array([float(x) for x in args.h3.split(",")])
+    train_ids = [i for i in range(n) if i not in set(range(args.val_offset, n, max(args.val_every, 2)))]
+    if args.target_json:
+        from h3_util import h3_from_target_json
+        H3, _ = h3_from_target_json(args.target_json, data["T1"], data["T2"])
+    else:
+        if not args.h3:
+            print("需要 --h3 或 --target_json 指定目标中心（无内置默认值）")
+            return 2
+        H3 = np.array([float(x) for x in args.h3.split(",")])
 
     s0 = load_ply_splats_fixed(args.resume_ply, args.sh_degree, dev)
     splats = torch.nn.ParameterDict({k: torch.nn.Parameter(v) for k, v in s0.items()})

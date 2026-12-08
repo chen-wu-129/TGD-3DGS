@@ -257,9 +257,10 @@ def train(args):
         train_ids = list(range(n))
         print(f"  共 {n} 张视角：全量训练（held-out 评测交由独立架次数据）")
     else:
-        val_ids = set(range(7, n, 8))
+        val_ids = set(range(args.val_offset, n, max(args.val_every, 2)))
         train_ids = [i for i in range(n) if i not in val_ids]
-        print(f"  共 {n} 张视角：训练 {len(train_ids)}，测试 {len(val_ids)}")
+        print(f"  共 {n} 张视角：训练 {len(train_ids)}，测试 {len(val_ids)}"
+              f"（val_every={args.val_every}, val_offset={args.val_offset}）")
     print(f"  初始 SfM 点数: {data['points'].shape[0]}")
     # 事件计数需要的 H3（与本文方法同一几何先验，用于 baseline 的 ROI 归属对照）
     H3, vax, scale = None, None, None
@@ -293,6 +294,15 @@ def train(args):
         opt["means"], gamma=0.01 ** (1.0 / args.max_steps))
 
     os.makedirs(args.out, exist_ok=True)
+    # 落盘划分：评测端 --split_json 可精确复现同一批 held-out 视角
+    import json as _json
+    _json.dump(dict(factor=args.factor, max_images=args.max_images, n=n,
+                    val_every=args.val_every, val_offset=args.val_offset,
+                    all_train=bool(args.all_train), seed=args.seed,
+                    train_names=[data["names"][i] for i in train_ids],
+                    val_names=[data["names"][i] for i in sorted(val_ids)]),
+               open(os.path.join(args.out, "split.json"), "w", encoding="utf-8"),
+               ensure_ascii=False, indent=1)
 
     def save_ply(path, sp):
         export_splats(means=sp["means"], scales=sp["scales"],
@@ -446,6 +456,10 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0, help="随机种子（多种子稳定性实验）")
     ap.add_argument("--all_train", action="store_true",
                     help="全量训练（不预留 val；held-out 评测交给独立架次数据）")
+    ap.add_argument("--val_every", type=int, default=8,
+                    help="每 val_every 张留 1 张作 held-out")
+    ap.add_argument("--val_offset", type=int, default=7,
+                    help="held-out 视角起始索引偏移（默认 7，即第 8/16/24… 张）")
     ap.add_argument("--event_log", action="store_true",
                     help="记录致密化事件计数（ROI内外增量），输出 event_trace.csv")
     ap.add_argument("--h_radius_m", type=float, default=6.0,

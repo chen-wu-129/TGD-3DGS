@@ -35,6 +35,52 @@ def metric_scale_from_T1(T1):
     return 1.0 / max(float(np.linalg.norm(T1[:3, 0])), 1e-12)
 
 
+def estimate_h3_public(data, verbose=True):
+    """无 XMP 元数据时的 H3 估计（公开数据集：Mip-NeRF 360 / Mill-19 等）。
+
+    竖直轴：由相机 up 方向推断（公开数据没有海拔 XMP，无法拟合相关性）；
+    水平位置：相机光心水平均值；
+    竖直位置：H 水平邻域内 SfM 点云地面高度主峰（与 correct_h3 同一规则）。
+    返回 (H3, vax, scale)，scale 为 1 个归一化单位对应的米数。
+    """
+    cam = np.asarray(data["camtoworlds"].numpy(), dtype=np.float64)[:, :3, 3]
+    pts = np.asarray(data["points"].numpy(), dtype=np.float64)
+    vax = infer_vax(data["camtoworlds"].numpy())
+    hax = [a for a in range(3) if a != vax]
+    scale = float(data.get("metric_scale", 0.0) or 0.0)
+    if scale <= 0:
+        scale = metric_scale_from_T1(data["T1"])
+    H3 = correct_h3(cam, pts, hax=(hax[0], hax[1]), b_axis=vax, scale=scale)
+    if verbose:
+        print(f"  [h3:auto] 无 XMP，竖直轴=axis{vax}，"
+              f"1 归一化单位≈{scale:.3f} m，H3={np.round(H3, 6)}")
+    return H3, vax, scale
+
+
+def h3_from_target_json(path, T1, T2, verbose=True):
+    """把 locate_target_generic.py 输出的原始 COLMAP 坐标 C 映射到训练坐标。
+
+    load_scene 会对场景做 T1（相似变换到单位尺度）与 T2（主轴对齐），
+    训练/评测里的 H3 必须用同一组变换，否则目标中心会整体偏移。
+    返回 (H3, r_unit_hint)：r_unit_hint 为目标水平半跨度的归一化半径建议值。
+    """
+    import json
+
+    obj = json.load(open(path, "r", encoding="utf-8"))
+    C = np.asarray(obj["C"], dtype=np.float64)
+    T1 = np.asarray(T1, dtype=np.float64)
+    T2 = np.asarray(T2, dtype=np.float64)
+    P = T2 @ (T1 @ np.array([C[0], C[1], C[2], 1.0]))
+    H3 = P[:3]
+    s = max(float(np.linalg.norm(T1[:3, 0])), 1e-12)
+    ext = np.asarray(obj.get("extent", [0.0, 0.0, 0.0]), dtype=np.float64) * s
+    r_hint = float(np.max(np.sort(ext)[:2]) * 0.5) if ext.any() else 0.0
+    if verbose:
+        print(f"  [h3:json] {path} -> C(原始)={np.round(C, 4)} -> "
+              f"H3(归一化)={np.round(H3, 6)}；水平半跨度≈{r_hint:.4f}（r_unit 参考）")
+    return H3, r_hint
+
+
 def correct_h3(cam, pts, hax=(0, 1), b_axis=2, scale=SCALE_M):
     """相机位姿 cam(N,3)、SfM 点云 pts(M,3) -> 修正后的 H3(3,)。
 

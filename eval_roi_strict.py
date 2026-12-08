@@ -48,9 +48,16 @@ def main():
     ap.add_argument("--data_dir", required=True)
     ap.add_argument("--ply", required=True)
     ap.add_argument("--factor", type=int, default=4)
-    ap.add_argument("--max_images", type=int, default=250)
+    ap.add_argument("--max_images", type=int, default=0,
+                    help="0=加载全部视角（默认）；给了 --split_json 时按名字挑留出视角，"
+                         "不要再靠索引对齐训练端")
     ap.add_argument("--sh_degree", type=int, default=2)
-    ap.add_argument("--h3", required=True)
+    ap.add_argument("--h3", default="",
+                    help="归一化坐标 'x,y,z'（训练坐标，与 --target_json 二选一）")
+    ap.add_argument("--target_json", default="",
+                    help="locate_target_generic.py 输出的 JSON，内部经 T1/T2 映射到训练坐标")
+    ap.add_argument("--split_json", default="",
+                    help="训练输出目录里的 split.json，用它锁定同一批 held-out 视角")
     ap.add_argument("--r_unit", type=float, required=True)
     ap.add_argument("--tag", default="run")
     ap.add_argument("--min_inside_frac", type=float, default=0.97)
@@ -58,10 +65,31 @@ def main():
     args = ap.parse_args(fix_neg(sys.argv[1:]))
 
     dev = "cuda"
-    H3 = np.array([float(x) for x in args.h3.lstrip("=").split(",")])
     data = load_scene(args.data_dir, args.factor, args.max_images)
     n = len(data["pixels"])
-    val_ids = list(range(7, n, 8))
+    name2idx = {nm: i for i, nm in enumerate(data["names"])}
+    if args.split_json:
+        sp = json.load(open(args.split_json, "r", encoding="utf-8"))
+        missing = [nm for nm in sp["val_names"] if nm not in name2idx]
+        if missing:
+            print(f"[strict] split.json 里 {len(missing)} 个留出视角不在当前加载的场景中，"
+                  f"请让 --factor / --max_images 与训练端保持一致")
+            return 2
+        val_ids = [name2idx[nm] for nm in sp["val_names"]]
+        split_src = os.path.basename(os.path.dirname(args.split_json)) + "/split.json"
+    else:
+        val_ids = list(range(7, n, 8))
+        split_src = "index-rule(range(7,n,8))"
+        print("[strict] 未提供 --split_json：按索引规则取留出视角，"
+              "请确保 --factor/--max_images 与训练端完全一致")
+    if args.target_json:
+        from h3_util import h3_from_target_json
+        H3, _ = h3_from_target_json(args.target_json, data["T1"], data["T2"])
+    else:
+        if not args.h3:
+            print("[strict] 需要 --h3 或 --target_json 提供目标中心")
+            return 2
+        H3 = np.array([float(x) for x in args.h3.lstrip("=").split(",")])
     s = load_ply_splats_fixed(args.ply, args.sh_degree, dev)
     win = make_window(dev)
 
@@ -107,6 +135,9 @@ def main():
     means = torch.as_tensor(s["means"])
     d3 = torch.linalg.norm(means - torch.tensor(H3, dtype=torch.float32, device=dev), dim=1)
     res = dict(tag=args.tag, ply=args.ply, n_views=len(rows), n_val=len(val_ids),
+               split=split_src, factor=args.factor, max_images=args.max_images,
+               r_unit=args.r_unit, h3=[float(x) for x in H3],
+               val_names=[data["names"][i] for i in val_ids],
                skipped=[dict(view=a, why=b) for a, b in skipped],
                full_psnr_mean=float(np.mean([r["full_psnr"] for r in rows])),
                full_psnr_std=float(np.std([r["full_psnr"] for r in rows])),

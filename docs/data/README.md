@@ -8,7 +8,7 @@ re-computed, re-aggregated or added from any other source.
 |---|---|---|
 | `Table2_main_4scenes_3seeds.csv` | Table 2 | Main experiment, 4 scenes x 3 seeds, default config + view-filtering counts |
 | `Table3_external_methods.csv` | Table 3 | Paired gains of representative open-source methods vs. their matched baselines |
-| `Table5_hard_domain_vs_tgd.csv` | Table 5 | Smooth normalized guidance vs. hard-domain local amplification (stump, Seed 0) |
+| `Table5_hard_domain_vs_tgd.csv` | Table 5 | Smooth normalized guidance vs. hard-domain local guidance (stump, Seed 0) |
 | `Table6_fixed_topology_recovery.csv` | Table 6 | Fixed-topology recovery after 60 / 90 / 100% ROI primitive removal (rubble, Seed 1/2 mean) |
 | `Table8_compact_config.csv` | Table 8 | Compact-boosted config (`s_0 = 5.0`, `r_s = 4.0`), 4 scenes x 3 seeds |
 | `Table9_extended_11_scenes.csv` | Table 9 | 11 public scenes: 4 main (3 seeds) + 7 exploratory (single seed) |
@@ -21,3 +21,8 @@ Notes
 - Table 6 is a fixed-topology ablation only; the recovery groups received 5,000 extra optimization
   steps on top of the 30,000-step baseline, so their absolute level is not directly comparable to a
   30,000-step model.
+
+Provenance
+- `RUNS.md` records, per table: scenes, seeds, held-out rule, hardware and the commands that
+  produced the rows. Every run writes `split.json`; evaluation consumes it via `--split_json`, so a
+  row can be re-checked against the exact view set it came from.
