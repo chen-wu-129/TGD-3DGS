@@ -1,0 +1,16 @@
+{
+ "scene": "TODO",
+ "factor": 4,
+ "max_images": 0,
+ "views_file": null,
+ "normalized_h3": [0.0, 0.0, 0.0],
+ "r_unit": 0.06,
+ "vax": 2,
+ "n_views": 0,
+ "n_views_inframe": 0,
+ "reference": {
+  "image": null,
+  "uv": null
+ },
+ "views": []
+}

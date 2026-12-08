@@ -67,9 +67,17 @@ def h3_from_target_json(path, T1, T2, verbose=True):
     import json
 
     obj = json.load(open(path, "r", encoding="utf-8"))
-    C = np.asarray(obj["C"], dtype=np.float64)
     T1 = np.asarray(T1, dtype=np.float64)
     T2 = np.asarray(T2, dtype=np.float64)
+    if "normalized_h3" in obj:
+        # targets/<scene>.json 直接给出训练坐标下的中心（已人工核验过投影）
+        H3 = np.asarray(obj["normalized_h3"], dtype=np.float64)
+        r_hint = float(obj.get("r_unit", 0.0) or 0.0)
+        if verbose:
+            print(f"  [h3:json] 使用 {path} 内的 normalized_h3={np.round(H3, 6)}"
+                  f"（r_unit={r_hint or '未给出'}）")
+        return H3, r_hint
+    C = np.asarray(obj["C"], dtype=np.float64)
     P = T2 @ (T1 @ np.array([C[0], C[1], C[2], 1.0]))
     H3 = P[:3]
     s = max(float(np.linalg.norm(T1[:3, 0])), 1e-12)

@@ -60,11 +60,13 @@ def main():
     ap.add_argument("--val_every", type=int, default=8,
                     help="每 val_every 张留 1 张作 held-out（与训练/评测端一致）")
     ap.add_argument("--val_offset", type=int, default=7)
+    ap.add_argument("--views_file", default="",
+                    help="显式视角名单（每行一个 images.txt 文件名）")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
     dev = "cuda"
-    data = load_scene(args.data_dir, args.factor, args.max_images)
+    data = load_scene(args.data_dir, args.factor, args.max_images, args.views_file)
     n = len(data["pixels"])
     train_ids = [i for i in range(n) if i not in set(range(args.val_offset, n, max(args.val_every, 2)))]
     if args.target_json:

@@ -216,7 +216,7 @@ def roi3d_mask(means, H3, hax, r_norm):
 def train(args):
     device = "cuda"
     print(f"[1/5] 加载场景: {args.data_dir}")
-    data = load_scene(args.data_dir, args.factor, args.max_images)
+    data = load_scene(args.data_dir, args.factor, args.max_images, args.views_file)
     n = len(data["pixels"])
     if args.all_train:
         val_ids = set()
@@ -294,6 +294,7 @@ def train(args):
     # 落盘本次划分：评测端 --split_json 可精确复现同一批 held-out 视角
     import json as _json
     _json.dump(dict(factor=args.factor, max_images=args.max_images, n=n,
+                    views_file=args.views_file or None,
                     val_every=args.val_every, val_offset=args.val_offset,
                     all_train=bool(args.all_train), seed=args.seed,
                     train_names=[data["names"][i] for i in train_ids],
@@ -563,6 +564,8 @@ if __name__ == "__main__":
                     help="每 val_every 张留 1 张作 held-out（与评测脚本保持一致）")
     ap.add_argument("--val_offset", type=int, default=7,
                     help="held-out 视角起始索引偏移（默认 7，即第 8/16/24… 张）")
+    ap.add_argument("--views_file", default="",
+                    help="显式视角名单（每行一个 images.txt 文件名），用于复现论文的视角子集")
     ap.add_argument("--scale_m", type=float, default=0.0,
                     help="公开数据可选：1 归一化单位对应的米数；<=0 时从 T1 推断")
     ap.add_argument("--out", default="results/fieldH_ours")

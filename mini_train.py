@@ -112,13 +112,26 @@ def read_colmap_txt(sparse_dir):
 # ---------------------------------------------------------------------------
 # 2. 加载场景：位姿、内参、图片（降采样）、初始点云；归一化到单位尺度
 # ---------------------------------------------------------------------------
-def load_scene(data_dir, factor, max_images):
+def load_scene(data_dir, factor, max_images, views_file=None):
     sparse_dir = os.path.join(data_dir, "sparse", "0")
     if not os.path.isdir(sparse_dir):
         sparse_dir = os.path.join(data_dir, "sparse")
     cameras, images, points, points_rgb = read_colmap_txt(sparse_dir)
 
     images = sorted(images, key=lambda x: x["name"])
+    if views_file:
+        # 显式视角名单（例如 rubble 的 186 张 ROI 可见子集）：
+        # 名单先于 max_images 抽稀生效，保证训练/评测拿到同一批图
+        want = [ln.strip() for ln in open(views_file, encoding="utf-8")
+                if ln.strip() and not ln.startswith("#")]
+        names = {im["name"] for im in images}
+        miss = [w for w in want if w not in names]
+        if miss:
+            raise SystemExit(f"{views_file} 里 {len(miss)} 个视角不在 COLMAP 模型中，"
+                             f"例如 {miss[:3]}")
+        keep = set(want)
+        images = [im for im in images if im["name"] in keep]
+        print(f"  [views_file] 按名单限制到 {len(images)} 个视角")
     if max_images and len(images) > max_images:
         # 均匀抽 max_images 张，保证视角覆盖整个场景
         idx = np.linspace(0, len(images) - 1, max_images).astype(int)
@@ -250,7 +263,7 @@ def psnr(a, b):
 def train(args):
     device = "cuda"
     print(f"[1/4] 加载场景: {args.data_dir}")
-    data = load_scene(args.data_dir, args.factor, args.max_images)
+    data = load_scene(args.data_dir, args.factor, args.max_images, args.views_file)
     n = len(data["pixels"])
     if args.all_train:
         val_ids = set()
@@ -297,6 +310,7 @@ def train(args):
     # 落盘划分：评测端 --split_json 可精确复现同一批 held-out 视角
     import json as _json
     _json.dump(dict(factor=args.factor, max_images=args.max_images, n=n,
+                    views_file=args.views_file or None,
                     val_every=args.val_every, val_offset=args.val_offset,
                     all_train=bool(args.all_train), seed=args.seed,
                     train_names=[data["names"][i] for i in train_ids],
@@ -460,6 +474,8 @@ if __name__ == "__main__":
                     help="每 val_every 张留 1 张作 held-out")
     ap.add_argument("--val_offset", type=int, default=7,
                     help="held-out 视角起始索引偏移（默认 7，即第 8/16/24… 张）")
+    ap.add_argument("--views_file", default="",
+                    help="显式视角名单（每行一个 images.txt 文件名），用于复现论文的视角子集")
     ap.add_argument("--event_log", action="store_true",
                     help="记录致密化事件计数（ROI内外增量），输出 event_trace.csv")
     ap.add_argument("--h_radius_m", type=float, default=6.0,

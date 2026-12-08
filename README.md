@@ -65,6 +65,8 @@ Each scene is one directory in COLMAP **text** format:
 - `--data_dir` points at `/path/to/scene`; the loader reads `sparse/0/` (falling back to `sparse/`).
 - `--factor` downsamples the images and scales the intrinsics (the paper uses `4` throughout).
 - `images_raw/` is only read to fit the metric scale from DJI XMP altitude. Public datasets ship no XMP: the scripts detect that and fall back to `h3_util.estimate_h3_public` (vertical axis from camera up-vectors, ground height from the local point-cloud peak), so nothing has to be hand-tuned.
+- Scene-specific view subsets (e.g. the 186 Mill 19 views where the target is visible) go in a text file, one file name per line, passed as `--views_file` to training and evaluation. It is applied before `--max_images` subsampling, so both sides get the same list.
+- The target anchor of each scene lives in `targets/<scene>.json`; see [`targets/README.md`](targets/README.md).
 
 **Scenes used in the paper**
 
@@ -84,7 +86,7 @@ The seven exploratory scenes (`flowers`, `nyc`, `alameda`, `garden`, `zip_london
 - 30,000 training steps, densification stops at step 12,000, SH degree 2.
 - Export: sort by opacity and keep the first **3.0M** primitives — identical for every method compared.
 - ROI: the target is a 3D sphere (center $\mathbf{h}$, evaluation radius $r_{unit}$); its image footprint is the analytic circular pinhole projection, sampled with a circular mask.
-- Held-out view filtering has two stages: geometric in-frame screening, then a baseline-quality screening that removes severely under-reconstructed views (e.g. `bonsai` #103 at 8.34 dB). The surviving view list of each scene is fixed across the 3 seeds.
+- Held-out view filtering has two stages, both inside `eval_roi_strict.py`. Stage 1 is geometric: the ROI disc (plus a 2 px margin) must fall fully inside the frame and cover ≥97% of its own area. Stage 2 is a quality gate: a view is dropped when the **baseline** full-image PSNR falls below `--gate_min_psnr` (default 10 dB), which is what removes severely under-reconstructed views (e.g. `bonsai` #103 at 8.34 dB). The gate is derived from the baseline pass and then applied unchanged to every method and seed, so the surviving view list is identical across comparisons.
 
 ---
 
@@ -142,28 +144,30 @@ python train_tgd.py \
 ### 4. Strict-protocol evaluation (baseline and TGD on the same held-out views)
 
 ```bash
+# 4a. baseline pass: this JSON also becomes the stage-2 view gate
 python eval_roi_strict.py \
-  --data_dir /path/to/scene \
-  --ply results/baseline_s0/mini_trained.ply \
-  --factor 4 \
-  --target_json results/target_h3.json \
-  --r_unit 0.06 \
+  --data_dir /path/to/scene --ply results/baseline_s0/mini_trained.ply \
+  --factor 4 --target_json results/target_h3.json --r_unit 0.06 \
   --split_json results/tgd_default_s0/split.json \
-  --tag baseline_s0 \
-  --out results/eval_baseline_s0.json
+  --tag baseline_raw --out results/eval_baseline_raw.json
+
+# 4b. both methods, same gate, same view set
+python eval_roi_strict.py \
+  --data_dir /path/to/scene --ply results/baseline_s0/mini_trained.ply \
+  --factor 4 --target_json results/target_h3.json --r_unit 0.06 \
+  --split_json results/tgd_default_s0/split.json \
+  --gate_json results/eval_baseline_raw.json --gate_min_psnr 10 \
+  --tag baseline_s0 --out results/eval_baseline_s0.json
 
 python eval_roi_strict.py \
-  --data_dir /path/to/scene \
-  --ply results/tgd_default_s0/mini_trained.ply \
-  --factor 4 \
-  --target_json results/target_h3.json \
-  --r_unit 0.06 \
+  --data_dir /path/to/scene --ply results/tgd_default_s0/mini_trained.ply \
+  --factor 4 --target_json results/target_h3.json --r_unit 0.06 \
   --split_json results/tgd_default_s0/split.json \
-  --tag tgd_s0 \
-  --out results/eval_tgd_s0.json
+  --gate_json results/eval_baseline_raw.json --gate_min_psnr 10 \
+  --tag tgd_s0 --out results/eval_tgd_s0.json
 ```
 
-`--split_json` pins both runs to the held-out list recorded at training time, and each result JSON stores `split`, `val_names`, `factor` and `r_unit`, so a table row can be traced back to an exact view set. Without it the script falls back to the index rule (`range(7, n, 8)`) and warns.
+Each result JSON stores `split`, `val_names`, `gate.removed`, `factor`, `r_unit` and per-view rows, so a table row can be traced back to an exact view set. LPIPS (`--lpips_net alex`, ROI = bounding box of the disc) is computed by default and silently skipped if the package is missing.
 
 ### 5. Ablations
 
@@ -261,7 +265,11 @@ TGD-3DGS/
 ├── h3_util.py                 # Target-center estimation (XMP fit / public-data fallback) and target-JSON mapping
 ├── read_altitude.py           # Optional DJI XMP flight altitude reader
 ├── scripts/
-│   └── reproduce_scene.py     # End-to-end baseline -> TGD -> same-split evaluation + run manifest
+│   ├── reproduce_scene.py     # End-to-end baseline -> TGD -> same-split, same-gate evaluation + run manifest
+│   └── make_target.py         # Pixel -> target JSON with a per-view projection audit
+├── targets/
+│   ├── README.md              # Target-file schema and usage
+│   └── template.json
 ├── ref/
 │   └── normalize.py           # Camera similarity & PCA principal-axis normalization
 ├── docs/
