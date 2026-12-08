@@ -1,0 +1,21 @@
+{
+ "scene": "rubble",
+ "dataset": "mill19",
+ "factor": 4,
+ "max_images": 186,
+ "views_file": null,
+ "normalized_h3": null,
+ "r_unit": 0.06,
+ "reference": {
+  "image": "001652.jpg",
+  "view_index": 167,
+  "seed": 2,
+  "uv": [2819.0, 548.0],
+  "crop_box": [2593, 322, 3045, 774],
+  "ref_width": 4591,
+  "ref_height": 3436,
+  "source": "TGD_paper_figs_EN_2026-12-07/all_meta.json (fig09_compact_4scenes/rubble_seed2_view167, roi-1x)"
+ },
+ "resolution_required": true,
+ "views": []
+}

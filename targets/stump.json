@@ -1,0 +1,21 @@
+{
+ "scene": "stump",
+ "dataset": "mipnerf360",
+ "factor": 4,
+ "max_images": 125,
+ "views_file": null,
+ "normalized_h3": null,
+ "r_unit": 0.06,
+ "reference": {
+  "image": "_DSC9252.JPG",
+  "view_index": 39,
+  "seed": 1,
+  "uv": [713.0, 444.0],
+  "crop_box": [636, 367, 790, 521],
+  "ref_width": 1245,
+  "ref_height": 825,
+  "source": "TGD_paper_figs_EN_2026-12-07/all_meta.json (fig09_compact_4scenes/stump_seed1_view39, roi-1x)"
+ },
+ "resolution_required": true,
+ "views": []
+}

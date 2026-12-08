@@ -1,0 +1,21 @@
+{
+ "scene": "bonsai",
+ "dataset": "mipnerf360",
+ "factor": 4,
+ "max_images": 292,
+ "views_file": null,
+ "normalized_h3": null,
+ "r_unit": 0.06,
+ "reference": {
+  "image": "DSCF5750.JPG",
+  "view_index": 159,
+  "seed": 2,
+  "uv": [1005.0, 458.0],
+  "crop_box": [924, 377, 1086, 539],
+  "ref_width": 1559,
+  "ref_height": 1039,
+  "source": "TGD_paper_figs_EN_2026-12-07/all_meta.json (fig09_compact_4scenes/bonsai_seed2_view159, roi-1x)"
+ },
+ "resolution_required": true,
+ "views": []
+}

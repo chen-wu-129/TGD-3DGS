@@ -1,0 +1,21 @@
+{
+ "scene": "counter",
+ "dataset": "mipnerf360",
+ "factor": 4,
+ "max_images": 240,
+ "views_file": null,
+ "normalized_h3": null,
+ "r_unit": 0.06,
+ "reference": {
+  "image": "DSCF5984.JPG",
+  "view_index": 127,
+  "seed": 0,
+  "uv": [1338.0, 573.0],
+  "crop_box": [1250, 485, 1426, 661],
+  "ref_width": 1558,
+  "ref_height": 1038,
+  "source": "TGD_paper_figs_EN_2026-12-07/all_meta.json (fig09_compact_4scenes/counter_seed0_view127, roi-1x)"
+ },
+ "resolution_required": true,
+ "views": []
+}

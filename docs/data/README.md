@@ -26,3 +26,8 @@ Provenance
 - `RUNS.md` records, per table: scenes, seeds, held-out rule, hardware and the commands that
   produced the rows. Every run writes `split.json`; evaluation consumes it via `--split_json`, so a
   row can be re-checked against the exact view set it came from.
+- The figure package (`TGD_paper_figs_EN_2026-12-07`) carries an older 8-scene ROI table
+  (`Fig10_11_public_scenes_roi_gain.csv`, including `berlin`/`truck` and missing `treehill`) whose
+  values disagree with manuscript Table 9. The CSVs here follow the manuscript; the figure package
+  is not used as a source of numbers, only of the per-figure reference pixels recorded in
+  `targets/*.json`.
