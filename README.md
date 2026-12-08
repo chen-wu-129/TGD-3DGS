@@ -68,6 +68,8 @@ Each scene is a single directory in COLMAP **text** format:
 - `--factor` downsamples images and scales the intrinsics accordingly (e.g., `4` = quarter resolution).
 - `images_raw/` is only read by `train_tgd.py` / `train_roi_grow.py` when altitude-based metric scaling is enabled; it can be omitted otherwise.
 
+The paper reports four scenes (`stump`, `rubble`, `counter`, `bonsai`) at `--factor 4`, three random seeds each. A scene exported from a Litchi (荔枝) flight-planning mission already has this layout, so no extra COLMAP conversion step is needed.
+
 ---
 
 ## Quick Start
@@ -148,6 +150,27 @@ python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90
 
 ---
 
+## Results
+
+Strict-protocol evaluation with a 3.0M-primitive export budget (`--factor 4`), averaged over 3 random seeds. **ROI-PSNR is measured only inside the circular target window with the target always in frame**, so it isolates small-target quality instead of being averaged away by the full-image background.
+
+| Scene | 3DGS ROI-PSNR | TGD ROI-PSNR | ΔROI | ΔFULL | ROI-PSNR wins | ROI Gaussians |
+|---|---|---|---|---|---|---|
+| stump | 22.62 | 24.77 | **+2.15** | +1.00 | 27/27 | 2.41–2.59× |
+| rubble | 25.02 | 26.55 | **+1.53** | +0.18 | 42/57 | 1.93–2.31× |
+| counter | 23.68 | 24.17 | **+0.49** | −0.07 | 42/48 | 1.55–2.21× |
+| bonsai | 29.27 | 29.64 | **+0.37** | −0.03 | 66/90 | 2.01–2.55× |
+| **Mean** | — | — | **+1.14** | — | **177/222 (79.7%)** | 1.55–2.59× |
+
+- ΔROI / ΔFULL are in dB against the matched baseline run; "wins" counts evaluated views where TGD beats the baseline on ROI-PSNR.
+- ROI Gaussian count rises 1.55–2.59× **without raising the 3.0M export budget**: primitives are reallocated from the far field to the target, not added on top.
+- Full-image quality is essentially preserved (ΔFULL between −0.07 and +1.00 dB); the photometric loss and the exported `.ply` format are untouched.
+- The gain is largest on aerial scenes with sparse view coverage (stump: +2.15 dB) and smallest on indoor scenes where the target sits in dense nearby geometry (counter, bonsai).
+
+Raw per-seed numbers (ΔROI, 95% CI, p-value, ROI Gaussian ratio) are in [`docs/data/Fig4_5_Table2_main_4scenes_3seeds.csv`](docs/data/Fig4_5_Table2_main_4scenes_3seeds.csv); the other figure CSVs (criterion curves, external comparison, sensitivity, public-scene ROI gains) are in the same folder.
+
+---
+
 ## Repository Structure
 
 ```text
@@ -165,6 +188,7 @@ TGD-3DGS/
 ├── ref/
 │   └── normalize.py           # Camera similarity & PCA principal-axis normalization
 ├── docs/figures/              # Teaser and framework figures used in this README
+├── docs/data/                 # Per-seed result CSVs behind the tables and figures
 ├── requirements.txt
 ├── LICENSE
 └── README.md
