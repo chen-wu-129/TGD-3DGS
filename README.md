@@ -86,7 +86,7 @@ The seven exploratory scenes (`flowers`, `nyc`, `alameda`, `garden`, `zip_london
 - 30,000 training steps, densification stops at step 12,000, SH degree 2.
 - Export: sort by opacity and keep the first **3.0M** primitives — identical for every method compared.
 - ROI: the target is a 3D sphere (center $\mathbf{h}$, evaluation radius $r_{unit}$); its image footprint is the analytic circular pinhole projection, sampled with a circular mask.
-- Held-out view filtering has two stages, both inside `eval_roi_strict.py`. Stage 1 is geometric: the ROI disc (plus a 2 px margin) must fall fully inside the frame and cover ≥97% of its own area. Stage 2 is a quality gate: a view is dropped when the **baseline** full-image PSNR falls below `--gate_min_psnr` (default 10 dB), which is what removes severely under-reconstructed views (e.g. `bonsai` #103 at 8.34 dB). The gate is derived from the baseline pass and then applied unchanged to every method and seed, so the surviving view list is identical across comparisons.
+- Held-out view filtering has two stages, both inside `eval_roi_strict.py`. Stage 1 is geometric: the ROI disc (plus a 2 px margin) must fall fully inside the frame and cover ≥97% of its own area. Stage 2 is a quality gate: a view is dropped when the **baseline** ROI PSNR falls below `--gate_min_psnr` (default 15 dB), which is what removes severely under-reconstructed views (e.g. `bonsai` #103 at 8.34 dB in the ROI). The list is generated **once per scene** from one baseline pass and written to `gate.json`; every seed and every method then reads that same file, so all three seeds are scored on an identical view set. Re-running with an existing `gate.json` reuses it instead of re-selecting.
 
 ---
 
@@ -144,30 +144,34 @@ python train_tgd.py \
 ### 4. Strict-protocol evaluation (baseline and TGD on the same held-out views)
 
 ```bash
-# 4a. baseline pass: this JSON also becomes the stage-2 view gate
+# 4a. baseline pass: this JSON is the ungated reference, and --gate_out writes the
+#     stage-2 view list once per scene (ROI PSNR < 15 dB)
 python eval_roi_strict.py \
   --data_dir /path/to/scene --ply results/baseline_s0/mini_trained.ply \
-  --factor 4 --target_json results/target_h3.json --r_unit 0.06 \
-  --split_json results/tgd_default_s0/split.json \
+  --factor 4 --target_json targets/stump.json --r_unit 0.06 \
+  --split_json results/tgd_s0/split.json \
+  --gate_out results/gate.json --gate_min_psnr 15 \
   --tag baseline_raw --out results/eval_baseline_raw.json
 
-# 4b. both methods, same gate, same view set
+# 4b. both methods, one shared gate file, same view set
 python eval_roi_strict.py \
   --data_dir /path/to/scene --ply results/baseline_s0/mini_trained.ply \
-  --factor 4 --target_json results/target_h3.json --r_unit 0.06 \
-  --split_json results/tgd_default_s0/split.json \
-  --gate_json results/eval_baseline_raw.json --gate_min_psnr 10 \
+  --factor 4 --target_json targets/stump.json --r_unit 0.06 \
+  --split_json results/tgd_s0/split.json \
+  --gate_json results/gate.json \
   --tag baseline_s0 --out results/eval_baseline_s0.json
 
 python eval_roi_strict.py \
-  --data_dir /path/to/scene --ply results/tgd_default_s0/mini_trained.ply \
-  --factor 4 --target_json results/target_h3.json --r_unit 0.06 \
-  --split_json results/tgd_default_s0/split.json \
-  --gate_json results/eval_baseline_raw.json --gate_min_psnr 10 \
+  --data_dir /path/to/scene --ply results/tgd_s0/mini_trained.ply \
+  --factor 4 --target_json targets/stump.json --r_unit 0.06 \
+  --split_json results/tgd_s0/split.json \
+  --gate_json results/gate.json \
   --tag tgd_s0 --out results/eval_tgd_s0.json
 ```
 
-Each result JSON stores `split`, `val_names`, `gate.removed`, `factor`, `r_unit` and per-view rows, so a table row can be traced back to an exact view set. LPIPS (`--lpips_net alex`, ROI = bounding box of the disc) is computed by default and silently skipped if the package is missing.
+Seeds 1 and 2 repeat 4b verbatim, pointing `--ply`/`--split_json` at their own runs and reusing the same `results/gate.json` — the view list is a property of the scene, not of the seed.
+
+Each result JSON stores `split`, `val_names`, `gate.removed`, `gate.shared`, `factor`, `r_unit` and per-view rows, so a table row can be traced back to an exact view set. LPIPS (`--lpips_net alex`, ROI = bounding box of the disc) is computed by default and silently skipped if the package is missing.
 
 ### 5. Ablations
 

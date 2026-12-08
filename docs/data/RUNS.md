@@ -12,12 +12,12 @@ Every CSV in this directory is a transcription of one printed table in the manus
 | SH degree | 2 |
 | Export cap | sort by opacity, keep 3.0M primitives |
 | Held-out rule | every 8th view in sorted `images.txt` order (`--val_every 8 --val_offset 7`) |
-| View screening | stage 1 geometric in-frame, stage 2 baseline-PSNR gate (`--gate_min_psnr 10`) |
+| View screening | stage 1 geometric in-frame, stage 2 baseline ROI PSNR gate (`--gate_min_psnr 15`), one list per scene shared by all seeds |
 | LPIPS | `lpips` package, `net=alex`, ROI = bounding box of the evaluation disc |
 | Code version | `v1.0.0` (tag on this repository) |
 | Run date | 2026-12 |
 
-Held-out lists are not hand-edited: each run writes `split.json`, and evaluation consumes it via `--split_json`. Scene view subsets (Mill 19) are passed as `--views_file`. The two-stage view screening lives in `eval_roi_strict.py`: stage 1 is geometric, stage 2 drops views whose baseline full-image PSNR is below `--gate_min_psnr`; removed names are listed under `gate.removed` and skipped views under `skipped` in the result JSON.
+Held-out lists are not hand-edited: each run writes `split.json`, and evaluation consumes it via `--split_json`. Scene view subsets (Mill 19) are passed as `--views_file`. The two-stage view screening lives in `eval_roi_strict.py`: stage 1 is geometric, stage 2 drops views whose baseline **ROI** PSNR is below `--gate_min_psnr` (default 15 dB). The stage-2 list is generated once per scene (`--gate_out gate.json`) from one baseline pass and reused by every seed (`--gate_json gate.json`), so the three seeds of a scene are always scored on the same views; `gate.json` sits next to `run_manifest.json` in the run directory. Removed names are listed under `gate.removed` and skipped views under `skipped` in the result JSON.
 
 ## Table by table
 

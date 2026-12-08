@@ -70,10 +70,13 @@ def main():
     ap.add_argument("--views_file", default="",
                     help="显式视角名单（与训练端同一个文件），先于索引规则生效")
     ap.add_argument("--gate_json", default="",
-                    help="二阶段筛选：用这份 JSON（通常是 baseline 评测）里逐视角的 "
-                         "full_psnr 剔除严重欠重建视角")
-    ap.add_argument("--gate_min_psnr", type=float, default=10.0,
-                    help="gate 阈值（dB），baseline 逐视角 full PSNR 低于它的视角被剔除")
+                    help="二阶段筛选名单：可以是 --gate_out 写出的名单文件（原样复用，"
+                         "三个种子共用），也可以是 baseline 的原始评测 JSON（按逐视角 "
+                         "roi_psnr 现场解析）")
+    ap.add_argument("--gate_out", default="",
+                    help="把本次解析出的筛选名单写到这个文件（每个场景只生成一次）")
+    ap.add_argument("--gate_min_psnr", type=float, default=15.0,
+                    help="gate 阈值（dB）：baseline 逐视角 ROI PSNR 低于它的视角被剔除")
     ap.add_argument("--no_lpips", action="store_true",
                     help="跳过 LPIPS（默认计算，缺少 lpips 包时自动跳过）")
     ap.add_argument("--lpips_net", default="alex", choices=["alex", "vgg"])
@@ -112,20 +115,34 @@ def main():
         split_src = "index-rule(range(7,n,8))"
         print("[strict] 未提供 --split_json：按索引规则取留出视角，"
               "请确保 --factor/--max_images 与训练端完全一致")
-    gate_removed, gate_src = [], ""
+    pool_names = [data["names"][i] for i in val_ids]
+    gate_removed, gate_src, gate_shared = [], "", False
     if args.gate_json:
         gj = json.load(open(args.gate_json, "r", encoding="utf-8"))
-        g = {r["name"]: r.get("full_psnr", -1e9) for r in gj.get("rows", [])}
-        keep = [i for i in val_ids
-                if data["names"][i] not in g or g[data["names"][i]] >= args.gate_min_psnr]
-        gate_removed = [data["names"][i] for i in val_ids if i not in keep]
-        val_ids = keep
-        gate_src = os.path.basename(args.gate_json)
-        print(f"[strict] 二阶段筛选（baseline 逐视角 full PSNR < {args.gate_min_psnr} dB）："
-              f"剔除 {len(gate_removed)} 个 {gate_removed[:5]}，剩 {len(val_ids)} 个")
+        if "removed" in gj and "criterion" in gj:
+            # --gate_out 写出的名单文件：原样复用，不再按阈值重算，
+            # 这样同场景三个种子看到的是同一批视角
+            gate_removed = list(gj["removed"])
+            gate_min = gj.get("min_psnr", args.gate_min_psnr)
+            gate_shared = True
+            gate_src = os.path.basename(args.gate_json)
+        else:
+            # 原始评测结果：按逐视角 ROI PSNR 现场解析
+            g = {r["name"]: r.get("roi_psnr", -1e9) for r in gj.get("rows", [])}
+            gate_removed = [data["names"][i] for i in val_ids
+                            if data["names"][i] in g and g[data["names"][i]] < args.gate_min_psnr]
+            gate_min = args.gate_min_psnr
+            gate_src = os.path.basename(args.gate_json)
+        drop = set(gate_removed)
+        val_ids = [i for i in val_ids if data["names"][i] not in drop]
+        print(f"[strict] 二阶段筛选（baseline 逐视角 ROI PSNR < {gate_min} dB）："
+              f"剔除 {len(gate_removed)} 个 {gate_removed[:5]}，剩 {len(val_ids)} 个"
+              + ("（复用已有名单）" if gate_shared else ""))
         if not val_ids:
             print("[strict] 二阶段筛选后没有视角了，检查 --gate_min_psnr")
             return 2
+
+    gate_min_used = args.gate_min_psnr if not args.gate_json else gate_min
 
     if args.target_json:
         from h3_util import h3_from_target_json
@@ -206,8 +223,8 @@ def main():
                split=split_src, factor=args.factor, max_images=args.max_images,
                r_unit=args.r_unit, h3=[float(x) for x in H3],
                val_names=[data["names"][i] for i in val_ids],
-               gate=dict(source=gate_src, min_psnr=args.gate_min_psnr,
-                         removed=gate_removed) if gate_src else None,
+               gate=dict(source=gate_src, min_psnr=gate_min_used,
+                         shared=gate_shared, removed=gate_removed) if gate_src else None,
                lpips_net=(args.lpips_net if lp is not None else None),
                skipped=[dict(view=a, why=b) for a, b in skipped],
                full_psnr_mean=float(np.mean([r["full_psnr"] for r in rows])),
@@ -223,6 +240,20 @@ def main():
                rows=rows)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(res, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    if args.gate_out:
+        # 名单只生成一次、写盘、之后所有种子共用；不做逐种子重挑
+        removed = gate_removed
+        if not removed:
+            removed = [r["name"] for r in rows if r["roi_psnr"] < gate_min_used]
+        os.makedirs(os.path.dirname(args.gate_out) or ".", exist_ok=True)
+        json.dump(dict(scene=os.path.basename(os.path.normpath(args.data_dir)),
+                       criterion="roi_psnr", min_psnr=float(gate_min_used),
+                       source=(gate_src or os.path.basename(args.out)),
+                       view_pool=len(pool_names), kept=len(pool_names) - len(removed),
+                       removed=removed),
+                  open(args.gate_out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print(f"[strict] 二阶段筛选名单写入 {args.gate_out}：剔除 {len(removed)} 个，"
+              f"保留 {len(pool_names) - len(removed)} 个（同场景其余种子请复用这份名单）")
     print(f"[strict] {args.tag}: 用 {len(rows)}/{len(val_ids)} 个留出视角（跳过 {len(skipped)}）"
           f" 全图 {res['full_psnr_mean']:.3f} ROI {res['roi_psnr_mean']:.3f} "
           f"ROI-LPIPS {res['roi_lpips_mean'] if res['roi_lpips_mean'] is None else round(res['roi_lpips_mean'], 4)} "
