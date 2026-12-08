@@ -104,9 +104,8 @@ def main():
         tgd_dir = os.path.join(args.out_root, f"tgd_s{seed}")
         common = ["--data_dir", args.data_dir, "--factor", str(args.factor),
                   "--max_steps", "30000", "--sh_degree", "2", "--refine_stop", "12000",
-                  "--max_gaussians", "3000000", "--seed", str(seed)]
-        if args.max_images:
-            common += ["--max_images", str(args.max_images)]
+                  "--max_gaussians", "3000000", "--seed", str(seed),
+                  "--max_images", str(args.max_images)]  # 始终显式传递，避免默认值漂移
         if args.views_file:
             common += ["--views_file", args.views_file]
 

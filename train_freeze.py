@@ -54,7 +54,8 @@ def main():
     ap.add_argument("--r_unit", type=float, default=0.06)
     ap.add_argument("--w_hi", type=float, default=3.0)
     ap.add_argument("--factor", type=int, default=4)
-    ap.add_argument("--max_images", type=int, default=186)
+    ap.add_argument("--max_images", type=int, default=0,
+                    help="0 = use every image (default); non-zero thins uniformly and must match training")
     ap.add_argument("--sh_degree", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--val_every", type=int, default=8,

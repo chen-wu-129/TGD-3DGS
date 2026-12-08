@@ -526,7 +526,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", required=True)
     ap.add_argument("--factor", type=int, default=4)
-    ap.add_argument("--max_images", type=int, default=331)
+    ap.add_argument("--max_images", type=int, default=0,
+                    help="0 = use every image (default); non-zero thins uniformly and must match training")
     ap.add_argument("--max_steps", type=int, default=30000)
     ap.add_argument("--sh_degree", type=int, default=2)
     ap.add_argument("--refine_stop", type=int, default=12000)

@@ -44,7 +44,7 @@ def psnr(pred, gt):
 
 
 def _mean_or_none(rows, key):
-    """LPIPS 在极小 ROI 上会被跳过，均值只用有值的视角。"""
+    """某列可能整列缺值（例如未装 lpips），均值只用有值的行。"""
     vals = [r[key] for r in rows if r.get(key) is not None]
     return float(np.mean(vals)) if vals else None
 
@@ -166,7 +166,8 @@ def main():
         """x, y: (3,h,w) in [0,1] -> float"""
         return float(lp((x * 2 - 1)[None], (y * 2 - 1)[None]).item())
 
-    rows, skipped = [], []
+    rows, full_rows, skipped = [], [], []
+    pad = 2.0  # ROI 圆盘之外再留 2 px，避免贴边裁切
     with torch.no_grad():
         for idx in val_ids:
             gt = data["pixels"][idx].to(dev).permute(2, 0, 1)[None]
@@ -174,6 +175,14 @@ def main():
             c2w = data["camtoworlds"][idx:idx + 1].to(dev)
             K = data["Ks"][idx:idx + 1].to(dev)
             pred, _ = render_view(s, c2w, K, w, h, args.sh_degree)
+            pred_chw = pred.permute(2, 0, 1)
+            # 全图指标：论文规定对全部测试视角统计，与 ROI 是否入框无关
+            full_lps = _lpips(pred_chw, gt[0]) if lp is not None else None
+            full_rows.append(dict(
+                view=idx, name=data["names"][idx],
+                full_psnr=psnr(pred_chw[None], gt),
+                full_ssim=float(ssim(pred_chw[None], gt, win).mean()),
+                full_lpips=full_lps))
             w2c = torch.linalg.inv(c2w)[0]
             Pc = w2c[:3, :3] @ torch.tensor(H3, dtype=torch.float32, device=dev) + w2c[:3, 3]
             if float(Pc[2]) <= 1e-6:
@@ -184,6 +193,9 @@ def main():
                 skipped.append((idx, f"rpx{rpx:.1f}")); continue
             u = fx * float(Pc[0]) / float(Pc[2]) + float(K[0, 0, 2])
             v = fy * float(Pc[1]) / float(Pc[2]) + float(K[0, 1, 2])
+            if not (u - rpx >= pad and u + rpx <= w - 1 - pad and
+                    v - rpx >= pad and v + rpx <= h - 1 - pad):
+                skipped.append((idx, "edge2px")); continue
             yy, xx = torch.meshgrid(torch.arange(h, device=dev),
                                     torch.arange(w, device=dev), indexing="ij")
             mask = ((xx - u) ** 2 + (yy - v) ** 2) <= rpx ** 2
@@ -191,53 +203,65 @@ def main():
             frac = float(npix) / max(math.pi * rpx * rpx, 1.0)
             if frac < args.min_inside_frac:
                 skipped.append((idx, f"frac{frac:.2f}")); continue
-            if npix < 16:
-                skipped.append((idx, "tiny")); continue
             mf = mask.reshape(-1)
             p_roi = pred.reshape(-1, 3)[mf]
             g_roi = gt[0].permute(1, 2, 0).reshape(-1, 3)[mf]
-            full_lps, roi_lps = None, None
-            if lp is not None:
-                full_lps = _lpips(pred.permute(2, 0, 1), gt[0])
-                # ROI 用外接方框裁切（LPIPS 吃矩形图），圆盘掩码只用于 PSNR
-                x0 = int(max(0, math.floor(u - rpx)))
-                x1 = int(min(w, math.ceil(u + rpx)))
-                y0 = int(max(0, math.floor(v - rpx)))
-                y1 = int(min(h, math.ceil(v + rpx)))
-                if x1 - x0 >= 16 and y1 - y0 >= 16:
-                    roi_lps = _lpips(pred[y0:y1, x0:x1, :].permute(2, 0, 1),
-                                     gt[0, :, y0:y1, x0:x1])
+            roi_lps = roi_ss = None
+            # ROI 的 LPIPS / SSIM 用外接方框裁切（两者都需要矩形输入），PSNR 仍按圆盘
+            x0 = int(max(0, math.floor(u - rpx)))
+            x1 = int(min(w, math.ceil(u + rpx) + 1))
+            y0 = int(max(0, math.floor(v - rpx)))
+            y1 = int(min(h, math.ceil(v + rpx) + 1))
+            crop_ok = (x1 - x0) >= 16 and (y1 - y0) >= 16
+            if crop_ok:
+                pc = pred_chw[:, y0:y1, x0:x1][None]
+                gc = gt[0, :, y0:y1, x0:x1][None]
+                roi_ss = float(ssim(pc, gc, win).mean())
+                if lp is not None:
+                    roi_lps = _lpips(pred_chw[:, y0:y1, x0:x1], gt[0, :, y0:y1, x0:x1])
             rows.append(dict(
                 view=idx, name=data["names"][idx], r_px=round(rpx, 2),
                 area_pct=round(100.0 * float(mask.sum()) / (w * h), 4),
-                full_psnr=psnr(pred.permute(2, 0, 1)[None], gt),
-                roi_psnr=psnr(p_roi, g_roi),
-                full_ssim=float(ssim(pred.permute(2, 0, 1)[None], gt, win).mean()),
+                full_psnr=full_rows[-1]["full_psnr"], roi_psnr=psnr(p_roi, g_roi),
+                roi_ssim=roi_ss, full_ssim=full_rows[-1]["full_ssim"],
                 full_lpips=full_lps, roi_lpips=roi_lps))
 
+    if not full_rows:
+        print("留出视角一个都没渲染出来"); return 2
     if not rows:
-        print("没有任何「ROI 完整落在画面内」的留出视角"); return 2
+        print("没有任何「ROI 完整落在画面内」的留出视角：ROI 指标无法统计，"
+              "但全图指标仍写盘")
     means = torch.as_tensor(s["means"])
     d3 = torch.linalg.norm(means - torch.tensor(H3, dtype=torch.float32, device=dev), dim=1)
-    res = dict(tag=args.tag, ply=args.ply, n_views=len(rows), n_val=len(val_ids),
+    def _m(lst, k, fn):
+        vals = [r[k] for r in lst if r.get(k) is not None]
+        return float(fn(vals)) if vals else None
+
+    res = dict(tag=args.tag, ply=args.ply,
+               n_views=len(rows), n_views_full=len(full_rows), n_val=len(val_ids),
                split=split_src, factor=args.factor, max_images=args.max_images,
                r_unit=args.r_unit, h3=[float(x) for x in H3],
                val_names=[data["names"][i] for i in val_ids],
                gate=dict(source=gate_src, min_psnr=gate_min_used,
                          shared=gate_shared, removed=gate_removed) if gate_src else None,
                lpips_net=(args.lpips_net if lp is not None else None),
+               roi_screen=dict(min_rpx=4.0, pad_px=pad,
+                               min_inside_frac=args.min_inside_frac),
                skipped=[dict(view=a, why=b) for a, b in skipped],
-               full_psnr_mean=float(np.mean([r["full_psnr"] for r in rows])),
-               full_psnr_std=float(np.std([r["full_psnr"] for r in rows])),
-               roi_psnr_mean=float(np.mean([r["roi_psnr"] for r in rows])),
-               roi_psnr_std=float(np.std([r["roi_psnr"] for r in rows])),
-               full_ssim_mean=float(np.mean([r["full_ssim"] for r in rows])),
-               roi_area_pct_mean=float(np.mean([r["area_pct"] for r in rows])),
-               roi_lpips_mean=_mean_or_none(rows, "roi_lpips"),
-               full_lpips_mean=_mean_or_none(rows, "full_lpips"),
+               # 全图指标：全部测试视角
+               full_psnr_mean=_m(full_rows, "full_psnr", np.mean),
+               full_psnr_std=_m(full_rows, "full_psnr", np.std),
+               full_ssim_mean=_m(full_rows, "full_ssim", np.mean),
+               full_lpips_mean=_m(full_rows, "full_lpips", np.mean),
+               # ROI 指标：只对 ROI 完整入框的视角
+               roi_psnr_mean=_m(rows, "roi_psnr", np.mean),
+               roi_psnr_std=_m(rows, "roi_psnr", np.std),
+               roi_ssim_mean=_m(rows, "roi_ssim", np.mean),
+               roi_area_pct_mean=_m(rows, "area_pct", np.mean),
+               roi_lpips_mean=_m(rows, "roi_lpips", np.mean),
                n_gauss=int(len(means)),
                n_gauss_roi=int((d3 <= args.r_unit).sum()),
-               rows=rows)
+               rows=rows, full_rows=full_rows)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(res, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     if args.gate_out:
@@ -245,20 +269,29 @@ def main():
         removed = gate_removed
         if not removed:
             removed = [r["name"] for r in rows if r["roi_psnr"] < gate_min_used]
-        os.makedirs(os.path.dirname(args.gate_out) or ".", exist_ok=True)
-        json.dump(dict(scene=os.path.basename(os.path.normpath(args.data_dir)),
-                       criterion="roi_psnr", min_psnr=float(gate_min_used),
-                       source=(gate_src or os.path.basename(args.out)),
-                       view_pool=len(pool_names), kept=len(pool_names) - len(removed),
-                       removed=removed),
-                  open(args.gate_out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        print(f"[strict] 二阶段筛选名单写入 {args.gate_out}：剔除 {len(removed)} 个，"
-              f"保留 {len(pool_names) - len(removed)} 个（同场景其余种子请复用这份名单）")
-    print(f"[strict] {args.tag}: 用 {len(rows)}/{len(val_ids)} 个留出视角（跳过 {len(skipped)}）"
-          f" 全图 {res['full_psnr_mean']:.3f} ROI {res['roi_psnr_mean']:.3f} "
-          f"ROI-LPIPS {res['roi_lpips_mean'] if res['roi_lpips_mean'] is None else round(res['roi_lpips_mean'], 4)} "
-          f"area {res['roi_area_pct_mean']:.3f}% rpx {rows[0]['r_px']} "
-          f"gauss {res['n_gauss']} ROI高斯 {res['n_gauss_roi']}")
+        if not rows and not gate_removed:
+            print("[strict] 没有可用于筛选的 ROI 视角，不写 gate 文件（避免覆盖已有名单）")
+        else:
+            os.makedirs(os.path.dirname(args.gate_out) or ".", exist_ok=True)
+            json.dump(dict(scene=os.path.basename(os.path.normpath(args.data_dir)),
+                           criterion="roi_psnr", min_psnr=float(gate_min_used),
+                           source=(gate_src or os.path.basename(args.out)),
+                           view_pool=len(pool_names), kept=len(pool_names) - len(removed),
+                           removed=removed),
+                      open(args.gate_out, "w", encoding="utf-8"),
+                      ensure_ascii=False, indent=1)
+            print(f"[strict] 二阶段筛选名单写入 {args.gate_out}：剔除 {len(removed)} 个，"
+                  f"保留 {len(pool_names) - len(removed)} 个（同场景其余种子请复用这份名单）")
+    def _f(x, nd=3):
+        return "n/a" if x is None else f"{x:.{nd}f}"
+
+    print(f"[strict] {args.tag}: 全图用 {len(full_rows)}/{len(val_ids)} 个测试视角，"
+          f"ROI 用 {len(rows)} 个（跳过 {len(skipped)}）"
+          f" 全图PSNR {_f(res['full_psnr_mean'])} ROI-PSNR {_f(res['roi_psnr_mean'])}"
+          f" ROI-SSIM {_f(res['roi_ssim_mean'], 4)}"
+          f" ROI-LPIPS {_f(res['roi_lpips_mean'], 4)}"
+          f" area {_f(res['roi_area_pct_mean'])}%"
+          f" gauss {res['n_gauss']} ROI高斯 {res['n_gauss_roi']}")
     return 0
 
 
