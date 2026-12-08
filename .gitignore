@@ -8,3 +8,7 @@ results/
 *.png
 *.jpg
 .DS_Store
+
+# README figures are tracked
+!docs/figures/*.jpg
+!docs/figures/*.png

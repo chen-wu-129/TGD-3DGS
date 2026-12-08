@@ -1,0 +1,50 @@
+cff-version: 1.2.0
+message: "If you use this code in your research, please cite the corresponding manuscript and this repository."
+title: "TGD-3DGS: Target-Guided Densification for Small Targets in Large-Scale 3D Gaussian Splatting"
+abstract: >-
+  Reference PyTorch/gsplat implementation of Target-Guided Densification (TGD),
+  a single-model densification criterion that uses a 3D target anchor and a
+  global-mean-normalized spatial weight to recover small targets in large-scale
+  3D Gaussian Splatting under a fixed exported primitive budget.
+type: software
+license: MIT
+version: 1.0.0
+date-released: 2026-12-08
+repository-code: "https://github.com/chen-wu-129/TGD-3DGS"
+keywords:
+  - 3D Gaussian Splatting
+  - novel view synthesis
+  - large-scale scene reconstruction
+  - small target
+  - densification
+authors:
+  - family-names: Wu
+    given-names: Chen
+    affiliation: Jiangxi Flight University
+  - family-names: Wu
+    given-names: Lin
+    affiliation: Jiangxi Flight University
+  - family-names: Rao
+    given-names: Zhibo
+    affiliation: Nanchang Hangkong University
+  - family-names: Guo
+    given-names: Zilong
+    affiliation: Jiangxi Flight University
+  - family-names: Jiang
+    given-names: Bo
+    affiliation: Jiangxi Flight University
+preferred-citation:
+  type: article
+  title: "Small-Target Degradation Analysis and Target-Guided Densification in Large-Scale 3D Gaussian Splatting"
+  authors:
+    - family-names: Wu
+      given-names: Chen
+    - family-names: Wu
+      given-names: Lin
+    - family-names: Rao
+      given-names: Zhibo
+    - family-names: Guo
+      given-names: Zilong
+    - family-names: Jiang
+      given-names: Bo
+  year: 2026

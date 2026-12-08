@@ -1,11 +1,20 @@
 # TGD-3DGS: Target-Guided Densification for Small Targets in Large-Scale 3D Gaussian Splatting
 
-Official PyTorch / `gsplat` implementation of **"大场景三维高斯溅射中的小目标退化分析与目标引导致密化"** (*Small-Target Degradation Analysis and Target-Guided Densification in Large-Scale 3D Gaussian Splatting*).
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
+[![PyTorch 2.4.1](https://img.shields.io/badge/PyTorch-2.4.1%2Bcu124-ee4c2c.svg)](https://pytorch.org/)
+[![gsplat 1.5.3](https://img.shields.io/badge/gsplat-1.5.3-4b8bbe.svg)](https://github.com/nerfstudio-project/gsplat)
 
-**Authors:** Chen Wu<sup>1</sup>, Lin Wu<sup>1*</sup>, Zhibo Rao<sup>2</sup>, Zilong Guo<sup>1</sup>, Bo Jiang<sup>1</sup>  
-<sup>1</sup> Jiangxi Flight University, Nanchang, Jiangxi, China  
-<sup>2</sup> Nanchang Hangkong University, Nanchang, Jiangxi, China (`raoxi36@foxmail.com`)  
-<sup>*</sup> Corresponding Author: Lin Wu
+Official PyTorch / `gsplat` implementation of **"Small-Target Degradation Analysis and Target-Guided Densification in Large-Scale 3D Gaussian Splatting"** (大场景三维高斯溅射中的小目标退化分析与目标引导致密化).
+
+**Authors:** Chen Wu<sup>1</sup>, Lin Wu<sup>1\*</sup>, Zhibo Rao<sup>2</sup>, Zilong Guo<sup>1</sup>, Bo Jiang<sup>1</sup>
+<sup>1</sup> Jiangxi Flight University, Nanchang, Jiangxi, China
+<sup>2</sup> Nanchang Hangkong University, Nanchang, Jiangxi, China
+<sup>\*</sup> Corresponding Author: Lin Wu
+
+![Teaser](docs/figures/teaser.jpg)
+
+*Under a fixed 3.0M-primitive export budget, standard 3DGS loses small targets to blurred boundaries, local holes, and background color bleeding (red boxes), while TGD restores them with the same export format and the same number of Gaussians (cyan boxes).*
 
 ---
 
@@ -14,10 +23,15 @@ Official PyTorch / `gsplat` implementation of **"大场景三维高斯溅射中�
 When reconstructing large-scale scenes with 3D Gaussian Splatting (3DGS) under a capped exported primitive budget (e.g., 3.0M Gaussians), small targets occupying a tiny screen area (typically 0.38%–1.45% of image pixels) often suffer from blurred boundaries, local holes, and background color bleeding.
 
 **Target-Guided Densification (TGD)** introduces a lightweight, single-model densification criterion adjustment:
+
 1. Requires only a 3D target center $\mathbf{h} \in \mathbb{R}^3$ (no per-frame 2D masks).
 2. Computes smooth Gaussian-kernel spatial weights from the horizontal projection distance $d_i$ between each Gaussian center and $\mathbf{h}$.
 3. Applies global-mean normalization ($s_i = N\tilde{s}_i / \sum_j \tilde{s}_j$) so the average weight across all primitives remains $1$ at every densification step.
 4. Scales the normalized densification criterion to $s_i \cdot q_i > 1$ while keeping the photometric loss, rasterization pipeline, and exported `.ply` format completely unchanged.
+
+![Framework](docs/figures/framework.jpg)
+
+*Left: the standard 3DGS densification bottleneck for small targets versus the TGD criterion. Right: the normalized spatial weight curve for the default configuration ($s_0 = 3.0$, $r_s = 8.0$).*
 
 ---
 
@@ -32,6 +46,28 @@ When reconstructing large-scale scenes with 3D Gaussian Splatting (3DGS) under a
 pip install -r requirements.txt
 ```
 
+A CUDA-capable GPU is required (`gsplat` rasterization). Training and export use a single GPU; no multi-GPU launcher is needed.
+
+---
+
+## Data Preparation
+
+Each scene is a single directory in COLMAP **text** format:
+
+```text
+/path/to/scene/
+├── images/                 # undistorted images referenced by images.txt
+├── sparse/0/
+│   ├── cameras.txt
+│   ├── images.txt
+│   └── points3D.txt
+└── images_raw/             # optional: original DJI images carrying XMP flight altitude
+```
+
+- `--data_dir` points at `/path/to/scene`; the loader looks for `sparse/0/` (falling back to `sparse/`).
+- `--factor` downsamples images and scales the intrinsics accordingly (e.g., `4` = quarter resolution).
+- `images_raw/` is only read by `train_tgd.py` / `train_roi_grow.py` when altitude-based metric scaling is enabled; it can be omitted otherwise.
+
 ---
 
 ## Quick Start
@@ -39,6 +75,7 @@ pip install -r requirements.txt
 All scale and radius parameters (`--salience_radius_m`, `--r_unit`) are defined in **normalized scene units** after camera similarity normalization and PCA principal-axis alignment.
 
 ### 1. Train Standard 3DGS Baseline (`DefaultStrategy`, 3.0M Export Cap)
+
 ```bash
 python mini_train.py \
   --data_dir /path/to/scene \
@@ -52,6 +89,7 @@ python mini_train.py \
 ```
 
 ### 2. Target Coordinate Localization (COLMAP Text Model)
+
 ```bash
 python locate_target_generic.py \
   --sparse /path/to/scene/sparse/0 \
@@ -61,7 +99,9 @@ python locate_target_generic.py \
 ```
 
 ### 3. Train TGD
-- **Default Configuration** ($s_0 = 3.0, r_s = 8.0$):
+
+- **Default Configuration** ($s_0 = 3.0$, $r_s = 8.0$):
+
 ```bash
 python train_tgd.py \
   --data_dir /path/to/scene \
@@ -75,9 +115,11 @@ python train_tgd.py \
   --seed 0 \
   --out results/tgd_default_s0
 ```
-- **Compact-Boosted Configuration** ($s_0 = 5.0, r_s = 4.0$): set `--salience_strength 5.0 --salience_radius_m 4.0`.
+
+- **Compact-Boosted Configuration** ($s_0 = 5.0$, $r_s = 4.0$): set `--salience_strength 5.0 --salience_radius_m 4.0`.
 
 ### 4. Strict-Protocol Evaluation (Full-Image + Geometric-In-Frame ROI Metrics)
+
 ```bash
 python eval_roi_strict.py \
   --data_dir /path/to/scene \
@@ -90,11 +132,15 @@ python eval_roi_strict.py \
 ```
 
 ### 5. Ablations
+
 - **Hard-Domain Local Amplification (`ROI-Grow`)**:
+
 ```bash
 python train_roi_grow.py --data_dir /path/to/scene --factor 4 --max_steps 30000 --max_gaussians 3000000 --seed 0 --out results/roi_grow_s0
 ```
+
 - **Fixed-Topology Deficit Recovery**:
+
 ```bash
 python make_deficit.py --ply results/baseline_s0/mini_trained.ply --h3 x,y,z --r_unit 0.06 --frac 0.9 --out results/deficit_90.ply
 python train_freeze.py --data_dir /path/to/scene --resume_ply results/deficit_90.ply --steps 5000 --loss_mode roi --h3 x,y,z --r_unit 0.06 --out results/freeze_roi_s0
@@ -118,6 +164,7 @@ TGD-3DGS/
 ├── read_altitude.py           # Optional DJI XMP flight altitude reader
 ├── ref/
 │   └── normalize.py           # Camera similarity & PCA principal-axis normalization
+├── docs/figures/              # Teaser and framework figures used in this README
 ├── requirements.txt
 ├── LICENSE
 └── README.md
@@ -125,9 +172,30 @@ TGD-3DGS/
 
 ---
 
+## Citation
+
+If you find this code useful in your research, please cite:
+
+```bibtex
+@misc{wu2026tgd3dgs,
+  title  = {Small-Target Degradation Analysis and Target-Guided Densification
+            in Large-Scale 3D Gaussian Splatting},
+  author = {Wu, Chen and Wu, Lin and Rao, Zhibo and Guo, Zilong and Jiang, Bo},
+  year   = {2026},
+  note   = {Manuscript},
+  url    = {https://github.com/chen-wu-129/TGD-3DGS}
+}
+```
+
+The BibTeX entry will be updated with the final venue and DOI once the manuscript is accepted. See `CITATION.cff` for the machine-readable version.
+
+---
+
 ## Acknowledgements
 
 This work was supported by the Natural Science Foundation of Jiangxi Province (Grant No. 20263BAC280001).
+
+This implementation builds on [3D Gaussian Splatting](https://github.com/graphdeco-inria/gaussian-splatting) and [gsplat](https://github.com/nerfstudio-project/gsplat).
 
 ## License
 
